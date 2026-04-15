@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reddit Thread Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --bg-elevated: #151820;
+      --bg-card: #1a1e28;
+      --fg: #e4e8ef;
+      --fg-muted: #7a8599;
+      --accent: #3ecf8e;
+      --accent-dim: rgba(62, 207, 142, 0.15);
+      --border: #252a36;
+      --upvote: #ff6b35;
+      --downvote: #7193ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'IBM Plex Sans', sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .mono {
+      font-family: 'IBM Plex Mono', monospace;
+    }
+
+    /* Subtle animated background */
+    .bg-pattern {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: 
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(62, 207, 142, 0.08), transparent),
+        radial-gradient(ellipse 60% 40% at 100% 100%, rgba(113, 147, 255, 0.05), transparent),
+        var(--bg);
+    }
+
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-image: 
+        linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+      background-size: 60px 60px;
+      mask-image: radial-gradient(ellipse at center, black 30%, transparent 70%);
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--fg-muted);
+    }
+
+    /* Input styling */
+    .url-input {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      transition: all 0.2s ease;
+    }
+    .url-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-dim);
+    }
+    .url-input::placeholder {
+      color: var(--fg-muted);
+    }
+
+    /* Button */
+    .btn-primary {
+      background: var(--accent);
+      color: var(--bg);
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 20px rgba(62, 207, 142, 0.3);
+    }
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(0);
+    }
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Post card */
+    .post-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    /* Comment thread */
+    .comment {
+      position: relative;
+    }
+
+    .comment-thread-line {
+      position: absolute;
+      left: 10px;
+      top: 40px;
+      bottom: 0;
+      width: 2px;
+      background: var(--border);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .comment-thread-line:hover {
+      background: var(--accent);
+    }
+
+    .comment-content {
+      margin-left: 28px;
+      padding: 12px 0;
+    }
+
+    .comment-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+
+    .comment-author {
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .comment-op {
+      background: var(--accent);
+      color: var(--bg);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-weight: 600;
+    }
+
+    .comment-score {
+      color: var(--fg-muted);
+    }
+
+    .comment-body {
+      color: var(--fg);
+      line-height: 1.6;
+      font-size: 14px;
+    }
+
+    .comment-body p {
+      margin: 0 0 8px 0;
+    }
+    .comment-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Collapsed comment */
+    .comment.collapsed .comment-content {
+      display: none;
+    }
+    .comment.collapsed .comment-thread-line {
+      display: none;
+    }
+    .comment.collapsed .collapsed-preview {
+      display: flex;
+    }
+    .collapsed-preview {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--fg-muted);
+    }
+    .collapsed-preview:hover {
+      color: var(--fg);
+    }
+
+    /* Toggle button */
+    .toggle-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--fg-muted);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .toggle-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Loading spinner */
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Fade in animation */
+    .fade-in {
+      animation: fadeIn 0.3s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Staggered entrance */
+    .stagger > * {
+      animation: fadeIn 0.4s ease-out backwards;
+    }
+    .stagger > *:nth-child(1) { animation-delay: 0.05s; }
+    .stagger > *:nth-child(2) { animation-delay: 0.1s; }
+    .stagger > *:nth-child(3) { animation-delay: 0.15s; }
+    .stagger > *:nth-child(4) { animation-delay: 0.2s; }
+    .stagger > *:nth-child(5) { animation-delay: 0.25s; }
+
+    /* Status indicator */
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--fg-muted);
+    }
+    .status-dot.success {
+      background: var(--accent);
+    }
+    .status-dot.error {
+      background: #ef4444;
+    }
+
+    /* Vote colors */
+    .score-positive { color: var(--upvote); }
+    .score-negative { color: var(--downvote); }
+
+    /* Error state */
+    .error-box {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+
+    /* Link styling */
+    .post-link {
+      color: var(--accent);
+      text-decoration: none;
+      transition: opacity 0.2s;
+    }
+    .post-link:hover {
+      opacity: 0.8;
+      text-decoration: underline;
+    }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-pattern"></div>
+  <div class="bg-grid"></div>
+
+  <div class="max-w-4xl mx-auto px-4 py-8 md:py-12">
+    <!-- Header -->
+    <header class="text-center mb-10 stagger">
+      <h1 class="text-3xl md:text-4xl font-semibold mb-3 tracking-tight">
+        Reddit Thread Viewer
+      </h1>
+      <p class="text-[var(--fg-muted)] max-w-md mx-auto">
+        View any Reddit post and comments. Paste a URL or enter a post ID.
+      </p>
+    </header>
+
+    <!-- Input Section -->
+    <div class="mb-8 stagger">
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input 
+          type="text" 
+          id="urlInput" 
+          class="url-input flex-1 px-4 py-3 rounded-lg text-sm"
+          placeholder="https://reddit.com/r/... or post ID (e.g. 1abc2d)"
+          aria-label="Reddit URL or post ID"
+        >
+        <button 
+          id="loadBtn" 
+          class="btn-primary px-6 py-3 rounded-lg text-sm whitespace-nowrap"
+          aria-label="Load thread"
+        >
+          Load Thread
+        </button>
+      </div>
+      
+      <!-- Proxy status -->
+      <div class="mt-3 flex flex-wrap items-center gap-4 text-xs">
+        <div class="flex items-center gap-2">
+          <span class="text-[var(--fg-muted)]">Proxy:</span>
+          <span id="currentProxy" class="mono text-[var(--fg-muted)]">---</span>
+        </div>
+        <button id="tryNextProxy" class="toggle-btn hidden">
+          Try Next Proxy
+        </button>
+      </div>
+    </div>
+
+    <!-- Status/Loading -->
+    <div id="statusArea" class="mb-6 hidden">
+      <div class="flex items-center gap-3 text-sm text-[var(--fg-muted)]">
+        <div class="spinner"></div>
+        <span id="statusText">Loading...</span>
+      </div>
+    </div>
+
+    <!-- Error display -->
+    <div id="errorArea" class="mb-6 hidden">
+      <div class="error-box px-4 py-3 rounded-lg text-sm">
+        <span id="errorText"></span>
+      </div>
+    </div>
+
+    <!-- Post content -->
+    <div id="postArea" class="hidden">
+      <!-- Post card -->
+      <article id="postCard" class="post-card mb-6 fade-in">
+        <div class="p-5">
+          <div class="flex items-center gap-2 mb-3 text-sm">
+            <a id="subredditLink" href="#" class="post-link font-medium">r/---</a>
+            <span class="text-[var(--fg-muted)]">posted by</span>
+            <span id="postAuthor" class="text-[var(--fg-muted)]">u/---</span>
+          </div>
+          <h1 id="postTitle" class="text-xl font-semibold mb-3 leading-snug"></h1>
+          <div id="postBody" class="text-[var(--fg-muted)] text-sm leading-relaxed mb-4 prose-invert"></div>
+          
+          <!-- Post metadata -->
+          <div class="flex flex-wrap items-center gap-4 text-sm">
+            <span id="postScore" class="font-medium"></span>
+            <span id="postComments" class="text-[var(--fg-muted)]"></span>
+            <span id="postTime" class="text-[var(--fg-muted)]"></span>
+          </div>
+        </div>
+        
+        <!-- Post image if any -->
+        <div id="postImage" class="hidden border-t border-[var(--border)]">
+          <img id="postImg" src="" alt="" class="w-full max-h-96 object-contain">
+        </div>
+      </article>
+
+      <!-- Comments section -->
+      <section class="mb-4 flex items-center justify-between">
+        <h2 class="text-lg font-medium">Comments</h2>
+        <div class="flex items-center gap-2">
+          <button id="collapseAll" class="toggle-btn">Collapse All</button>
+          <button id="expandAll" class="toggle-btn">Expand All</button>
+        </div>
+      </section>
+      
+      <div id="commentsArea" class="space-y-1"></div>
+    </div>
+
+    <!-- Example links -->
+    <div class="mt-12 pt-8 border-t border-[var(--border)]">
+      <h3 class="text-sm font-medium mb-3 text-[var(--fg-muted)]">Try these examples:</h3>
+      <div class="flex flex-wrap gap-2">
+        <button class="example-btn toggle-btn" data-url="1h5q2jv">r/AskReddit Post</button>
+        <button class="example-btn toggle-btn" data-url="1h6p4lk">r/technology Post</button>
+        <button class="example-btn toggle-btn" data-url="1h5wxyz">r/todayilearned</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Proxy endpoints - Teddit instances and alternatives
+    const PROXIES = [
+      'https://teddit.net',
+      'https://teddit.froth.zone',
+      'https://teddit.zaggy.nl',
+      'https://rdt.trom.tf',
+      'https://reddit.rtrace.io',
+      'https://reddit.dr460nf1r3.org'
+    ];
+
+    let currentProxyIndex = 0;
+    let currentPostId = null;
+
+    // DOM Elements
+    const urlInput = document.getElementById('urlInput');
+    const loadBtn = document.getElementById('loadBtn');
+    const statusArea = document.getElementById('statusArea');
+    const statusText = document.getElementById('statusText');
+    const errorArea = document.getElementById('errorArea');
+    const errorText = document.getElementById('errorText');
+    const postArea = document.getElementById('postArea');
+    const postCard = document.getElementById('postCard');
+    const commentsArea = document.getElementById('commentsArea');
+    const currentProxyEl = document.getElementById('currentProxy');
+    const tryNextProxyBtn = document.getElementById('tryNextProxy');
+
+    // Extract post ID from various Reddit URL formats
+    function extractPostId(input) {
+      input = input.trim();
+      
+      // Direct post ID (6-7 character alphanumeric)
+      if (/^[a-z0-9]{5,8}$/i.test(input)) {
+        return input.toLowerCase();
+      }
+      
+      // Reddit URL patterns
+      const patterns = [
+        /reddit\.com\/r\/[^\/]+\/comments\/([a-z0-9]+)/i,
+        /redd\.it\/([a-z0-9]+)/i,
+        /reddit\.com\/comments\/([a-z0-9]+)/i,
+        /teddit\.net\/r\/[^\/]+\/comments\/([a-z0-9]+)/i,
+        /old\.reddit\.com\/r\/[^\/]+\/comments\/([a-z0-9]+)/i
+      ];
+      
+      for (const pattern of patterns) {
+        const match = input.match(pattern);
+        if (match) return match[1].toLowerCase();
+      }
+      
+      return null;
+    }
+
+    // Format timestamp
+    function formatTime(timestamp) {
+      const date = new Date(timestamp * 1000);
+      const now = new Date();
+      const diff = (now - date) / 1000;
+      
+      if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
+      if (diff < 604800) return `${Math.floor(diff / 86400)} days ago`;
+      
+      return date.toLocaleDateString();
+    }
+
+    // Format score
+    function formatScore(score) {
+      if (score >= 10000) return (score / 1000).toFixed(1) + 'k';
+      return score.toString();
+    }
+
+    // Parse Reddit markdown (basic)
+    function parseMarkdown(text) {
+      if (!text) return '';
+      
+      // Escape HTML
+      text = text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      
+      // Links
+      text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" class="post-link">$1</a>');
+      
+      // Bold
+      text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      
+      // Italic
+      text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      
+      // Code
+      text = text.replace(/`([^`]+)`/g, '<code class="mono bg-[var(--bg-elevated)] px-1 rounded text-xs">$1</code>');
+      
+      // Paragraphs
+      text = text.split('\n\n').map(p => `<p>${p}</p>`).join('');
+      
+      return text;
+    }
+
+    // Show status
+    function showStatus(message) {
+      statusArea.classList.remove('hidden');
+      statusText.textContent = message;
+      errorArea.classList.add('hidden');
+    }
+
+    // Show error
+    function showError(message) {
+      errorArea.classList.remove('hidden');
+      errorText.textContent = message;
+      statusArea.classList.add('hidden');
+    }
+
+    // Hide status
+    function hideStatus() {
+      statusArea.classList.add('hidden');
+      errorArea.classList.add('hidden');
+    }
+
+    // Fetch with timeout
+    async function fetchWithTimeout(url, timeout = 15000) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeout);
+      
+      try {
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            'Accept': 'application/json'
+          }
+        });
+        clearTimeout(timeoutId);
+        return response;
+      } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+      }
+    }
+
+    // Try fetching from proxy
+    async function fetchFromProxy(postId, proxyIndex = 0) {
+      if (proxyIndex >= PROXIES.length) {
+        throw new Error('All proxies failed. The post might not exist or all endpoints are blocked.');
+      }
+      
+      const proxy = PROXIES[proxyIndex];
+      currentProxyEl.textContent = proxy.replace('https://', '');
+      
+      const url = `${proxy}/comments/${postId}.json`;
+      showStatus(`Trying ${proxy.replace('https://', '')}...`);
+      
+      try {
+        const response = await fetchWithTimeout(url);
+        
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        
+        const data = await response.json();
+        currentProxyIndex = proxyIndex;
+        tryNextProxyBtn.classList.add('hidden');
+        return data;
+      } catch (err) {
+        console.warn(`Proxy ${proxy} failed:`, err.message);
+        
+        // Try next proxy
+        return fetchFromProxy(postId, proxyIndex + 1);
+      }
+    }
+
+    // Render comment
+    function renderComment(comment, depth = 0, opAuthor = null) {
+      if (!comment || comment.kind !== 't1' || !comment.data) return '';
+      
+      const data = comment.data;
+      const author = data.author || '[deleted]';
+      const body = data.body_html || data.body || '';
+      const score = data.score || 0;
+      const isOP = author === opAuthor;
+      const isCollapsed = depth > 3;
+      
+      // Parse HTML entities in body
+      const parser = new DOMParser();
+      const decodedBody = body ? parser.parseFromString(body, 'text/html').body.textContent : '';
+      const parsedBody = parseMarkdown(decodedBody || data.body || '');
+      
+      const replies = data.replies?.data?.children || [];
+      const hasReplies = replies.length > 0;
+      
+      return `
+        <div class="comment ${isCollapsed ? 'collapsed' : ''}" data-depth="${depth}">
+          <div class="collapsed-preview" onclick="toggleComment(this)">
+            <span class="comment-author">${author}</span>
+            <span class="comment-score">${formatScore(score)} points</span>
+            <span class="text-xs">[click to expand]</span>
+          </div>
+          ${hasReplies && !isCollapsed ? '<div class="comment-thread-line" onclick="toggleComment(this)"></div>' : ''}
+          <div class="comment-content">
+            <div class="comment-header">
+              <span class="comment-author">${author}</span>
+              ${isOP ? '<span class="comment-op">OP</span>' : ''}
+              <span class="comment-score ${score > 0 ? 'score-positive' : score < 0 ? 'score-negative' : ''}">${formatScore(score)} points</span>
+              <span class="text-[var(--fg-muted)]">${formatTime(data.created_utc)}</span>
+            </div>
+            <div class="comment-body">${parsedBody || '<p class="text-[var(--fg-muted)] italic">[no content]</p>'}</div>
+          </div>
+          ${hasReplies ? `<div class="comment-replies">${replies
+            .filter(r => r.kind === 't1')
+            .map(r => renderComment(r, depth + 1, opAuthor))
+            .join('')}</div>` : ''}
+        </div>
+      `;
+    }
+
+    // Toggle comment collapse
+    window.toggleComment = function(element) {
+      const comment = element.closest('.comment');
+      comment.classList.toggle('collapsed');
+    };
+
+    // Render post
+    function renderPost(data) {
+      if (!data || !data[0] || !data[0].data?.children?.[0]) {
+        throw new Error('Invalid post data received');
+      }
+      
+      const postData = data[0].data.children[0].data;
+      const commentsData = data[1]?.data?.children || [];
+      
+      // Update post info
+      document.getElementById('subredditLink').textContent = `r/${postData.subreddit}`;
+      document.getElementById('subredditLink').href = `https://teddit.net/r/${postData.subreddit}`;
+      document.getElementById('postAuthor').textContent = `u/${postData.author || '[deleted]'}`;
+      document.getElementById('postTitle').textContent = postData.title;
+      document.getElementById('postBody').innerHTML = parseMarkdown(postData.selftext) || '';
+      
+      document.getElementById('postScore').innerHTML = `
+        <span class="score-positive">${formatScore(postData.score)}</span> upvotes
+      `;
+      document.getElementById('postComments').textContent = `${postData.num_comments} comments`;
+      document.getElementById('postTime').textContent = formatTime(postData.created_utc);
+      
+      // Post image
+      const postImage = document.getElementById('postImage');
+      const postImg = document.getElementById('postImg');
+      
+      if (postData.url && /\.(jpg|jpeg|png|gif|webp)$/i.test(postData.url)) {
+        postImage.classList.remove('hidden');
+        postImg.src = postData.url;
+        postImg.alt = postData.title;
+      } else if (postData.preview?.images?.[0]?.source?.url) {
+        postImage.classList.remove('hidden');
+        postImg.src = postData.preview.images[0].source.url.replace(/&amp;/g, '&');
+        postImg.alt = postData.title;
+      } else {
+        postImage.classList.add('hidden');
+      }
+      
+      // Render comments
+      const opAuthor = postData.author;
+      const commentsHTML = commentsData
+        .filter(c => c.kind === 't1')
+        .map(c => renderComment(c, 0, opAuthor))
+        .join('');
+      
+      commentsArea.innerHTML = commentsHTML || '<p class="text-[var(--fg-muted)] text-sm">No comments yet.</p>';
+      
+      // Show post area
+      hideStatus();
+      postArea.classList.remove('hidden');
+      postCard.classList.add('fade-in');
+    }
+
+    // Load post
+    async function loadPost(input) {
+      const postId = extractPostId(input);
+      
+      if (!postId) {
+        showError('Invalid URL or post ID. Please enter a valid Reddit URL or post ID.');
+        return;
+      }
+      
+      currentPostId = postId;
+      postArea.classList.add('hidden');
+      loadBtn.disabled = true;
+      
+      try {
+        const data = await fetchFromProxy(postId, currentProxyIndex);
+        renderPost(data);
+      } catch (err) {
+        showError(err.message);
+        tryNextProxyBtn.classList.remove('hidden');
+      } finally {
+        loadBtn.disabled = false;
+      }
+    }
+
+    // Event listeners
+    loadBtn.addEventListener('click', () => {
+      const value = urlInput.value.trim();
+      if (value) loadPost(value);
+    });
+
+    urlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const value = urlInput.value.trim();
+        if (value) loadPost(value);
+      }
+    });
+
+    tryNextProxyBtn.addEventListener('click', () => {
+      if (currentPostId) {
+        currentProxyIndex++;
+        loadPost(currentPostId);
+      }
+    });
+
+    // Collapse/expand all
+    document.getElementById('collapseAll').addEventListener('click', () => {
+      document.querySelectorAll('.comment').forEach(c => c.classList.add('collapsed'));
+    });
+
+    document.getElementById('expandAll').addEventListener('click', () => {
+      document.querySelectorAll('.comment').forEach(c => c.classList.remove('collapsed'));
+    });
+
+    // Example buttons
+    document.querySelectorAll('.example-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        urlInput.value = btn.dataset.url;
+        loadPost(btn.dataset.url);
+      });
+    });
+
+    // Check URL params for auto-load
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlParam = urlParams.get('url') || urlParams.get('id');
+    if (urlParam) {
+      urlInput.value = urlParam;
+      loadPost(urlParam);
+    }
+  </script>
+</body>
+</html>
